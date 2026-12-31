@@ -1,0 +1,8 @@
+.idea
+.DS_Store
+composer.phar
+phpunit.phar
+vendor/
+_packages/
+needs/
+__pycache__/

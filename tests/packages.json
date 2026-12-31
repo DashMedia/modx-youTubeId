@@ -1,0 +1,10 @@
+{
+    "published": {
+        "signature": "youtubeid-1.0-pl",
+        "id": "990667de-7c9d-44a0-8cc8-03ffa2baaa01",
+        "sha256": "21aa3005f9b7e84e02549b91cf6c396da16a5588868efef7d6d373d8163401dc",
+        "name": "getYouTubeId"
+    },
+    "needs": [],
+    "defaults": {}
+}

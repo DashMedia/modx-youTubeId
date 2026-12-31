@@ -1,0 +1,7 @@
+==youTubeId 1.1.0-pl==
+- Recognise links to Shorts and live videos, links from m.youtube.com, music.youtube.com and youtube-nocookie.com, and links that start with //
+- No warning on PHP 8 when the snippet is called without an input
+- Tested on MODX 2.8.10 and MODX 3, with PHP 7.4 to 8.5
+
+==youTubeId 1.0-pl==
+- Initial release
