@@ -1,0 +1,97 @@
+name: Build and test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    services: &database
+      database:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: --health-cmd="mariadb-admin ping -uroot -proot" --health-interval=5s --health-retries=20
+    env:
+      MODX_VERSION: 2.8.10-pl # packages built on MODX 3 don't install on 2.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '7.4'
+          extensions: pdo_mysql, curl, zip, gd, simplexml, mbstring, dom
+          tools: composer:v2
+      - name: Check the PHP files
+        run: git ls-files -z '*.php' | xargs -0 -n1 php -l
+      - name: Install the libraries that ship in the package
+        if: hashFiles('composer.lock') != ''
+        run: composer install --no-dev --optimize-autoloader --no-interaction
+      - run: tests/setup-site.sh "$RUNNER_TEMP/site" modx_build
+      - run: php _build/build.php "$RUNNER_TEMP/site"
+      - name: Show the package
+        run: sha256sum _packages/*.zip && unzip -l _packages/*.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: _packages/*.transport.zip
+          if-no-files-found: error
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # MODX 3.2 needs PHP 8.1, so 3.0 and 3.1 cover 7.4 and 8.0
+          - {modx: 2.8.10-pl, php: '7.4', scenario: upgrade}
+          - {modx: 2.8.10-pl, php: '8.0', scenario: new}
+          - {modx: 2.8.10-pl, php: '8.1', scenario: new}
+          - {modx: 2.8.10-pl, php: '8.2', scenario: new}
+          - {modx: 2.8.10-pl, php: '8.3', scenario: new}
+          - {modx: 2.8.10-pl, php: '8.4', scenario: new}
+          - {modx: 2.8.10-pl, php: '8.5', scenario: upgrade}
+          - {modx: 3.0.6-pl, php: '7.4', scenario: upgrade}
+          - {modx: 3.1.2-pl, php: '7.4', scenario: upgrade}
+          - {modx: 3.1.2-pl, php: '8.0', scenario: new}
+          - {modx: 3.2.5-pl, php: '8.1', scenario: new}
+          - {modx: 3.2.5-pl, php: '8.2', scenario: new}
+          - {modx: 3.2.5-pl, php: '8.3', scenario: new}
+          - {modx: 3.2.5-pl, php: '8.4', scenario: upgrade}
+          - {modx: 3.2.5-pl, php: '8.5', scenario: new}
+          - {modx: 3.2.5-pl, php: '8.4', scenario: no-aliases}
+    name: MODX ${{ matrix.modx }}, PHP ${{ matrix.php }}, ${{ matrix.scenario }}
+    runs-on: ubuntu-24.04
+    services: *database
+    env:
+      MODX_VERSION: ${{ matrix.modx }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - name: Fetch the published package and the extras the tests use
+        run: python3 tests/fetch-packages.py published old && python3 tests/fetch-packages.py needs needs
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, curl, zip, gd, simplexml, mbstring, dom
+          ini-values: memory_limit=512M
+      - run: tests/setup-site.sh "$RUNNER_TEMP/site" modx_test
+      - name: Switch off MODX 3's old class names
+        if: matrix.scenario == 'no-aliases'
+        run: echo "\$config_options['load_deprecated_global_class_aliases'] = false;" >> "$RUNNER_TEMP/site/core/config/config.inc.php"
+      - name: Test
+        run: python3 -u tests/run.py ${{ matrix.scenario }} "$RUNNER_TEMP/site" package/*.transport.zip old/*.transport.zip
+      - name: Logs
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP/site/core/cache/logs/error.log" "$RUNNER_TEMP/site/test-php.log" || true
